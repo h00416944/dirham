@@ -25,7 +25,7 @@ li:last-child{border:0}
 .rate .rate-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px}
 .rate button{display:block;margin-top:4px;margin-inline-start:auto;font:inherit;color:var(--accent);background:transparent;border:1px solid var(--line);border-radius:8px;padding:4px 6px;cursor:pointer}
 .rate .rate-edit{display:grid;place-items:center;width:32px;height:32px;margin:0;padding:4px}
-.rate input[readonly]{cursor:default}
+.rate-value{min-width:88px;padding:6px 7px;color:var(--ink);direction:ltr;overflow-wrap:anywhere}
 .rate button:disabled{color:var(--mute);cursor:default}
 p{color:var(--mute);font-size:.9rem;line-height:1.7}
 </style>
@@ -59,12 +59,15 @@ const rateLanguage = (navigator.languages?.length ? navigator.languages : [navig
 function update(){
   const a=num(amt.value);
   list.querySelectorAll('li').forEach(li=>{
-    li.querySelector('.out').textContent=(a*num(li.querySelector('input').value)).toLocaleString('en-US',{maximumFractionDigits:2});
+    const rate = li.querySelector('input').value;
+    li.querySelector('.rate-value').textContent = rate;
+    li.querySelector('.out').textContent=(a*num(rate)).toLocaleString('en-US',{maximumFractionDigits:2});
   });
 }
-list.innerHTML=rates.map(([n,c,r])=>`<li><div>${n} (${c})<span class="out"></span></div><div class="rate">سعر الدرهم<br><div class="rate-actions"><input inputmode="decimal" value="${r}" aria-label="سعر ${n}" readonly><button class="rate-edit" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg></button></div><button class="rate-reset" type="button" disabled></button></div></li>`).join('');
+list.innerHTML=rates.map(([n,c,r])=>`<li><div>${n} (${c})<span class="out"></span></div><div class="rate">سعر الدرهم<br><div class="rate-actions"><span class="rate-value" dir="ltr">${r}</span><input inputmode="decimal" value="${r}" aria-label="سعر ${n}" hidden><button class="rate-edit" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg></button></div><button class="rate-reset" type="button" disabled></button></div></li>`).join('');
 const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
   const input = row.querySelector('input');
+  const display = row.querySelector('.rate-value');
   const edit = row.querySelector('.rate-edit');
   const reset = row.querySelector('.rate-reset');
   const [name, code] = rates[index];
@@ -75,15 +78,17 @@ const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
   edit.setAttribute('aria-label', editLabel);
   edit.title = editLabel;
   edit.addEventListener('click', () => {
-    input.readOnly = false;
+    display.hidden = true;
+    input.hidden = false;
     input.focus();
     input.select();
   });
   input.addEventListener('blur', () => {
-    input.readOnly = true;
+    input.hidden = true;
+    display.hidden = false;
   });
   input.addEventListener('keydown', event => {
-    if (event.key === 'Enter' && !input.readOnly) {
+    if (event.key === 'Enter') {
       event.preventDefault();
       edit.focus();
     }
@@ -103,9 +108,8 @@ const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
 
   reset.addEventListener('click', () => {
     state.manual = false;
-    input.readOnly = true;
     input.value = state.liveRate;
-    input.focus();
+    edit.focus();
     reset.disabled = true;
     update();
   });
