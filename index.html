@@ -22,6 +22,8 @@ li:last-child{border:0}
 .out{display:block;font-size:1.35rem;font-weight:800;color:var(--accent);direction:ltr;text-align:right}
 .rate{font-size:.85rem;color:var(--mute);text-align:left}
 .rate input{width:88px;direction:ltr;font:inherit;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px}
+.rate button{display:block;margin-top:4px;margin-inline-start:auto;font:inherit;color:var(--accent);background:transparent;border:1px solid var(--line);border-radius:8px;padding:4px 6px;cursor:pointer}
+.rate button:disabled{color:var(--mute);cursor:default}
 p{color:var(--mute);font-size:.9rem;line-height:1.7}
 </style>
 </head>
@@ -42,13 +44,50 @@ const rates=[
 ["روبية باكستانية","PKR",75.18],["بيسو فلبيني","PHP",17.45],["جنيه مصري","EGP",14.68]];
 const amt=document.getElementById('amt'),list=document.getElementById('list');
 const num=s=>parseFloat(s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[,٬]/g,''))||0;
+const resetLabels = {
+  ar: 'العودة إلى السعر المباشر',
+  en: 'Reset to live rate'
+};
+const resetLanguage = (navigator.languages?.length ? navigator.languages : [navigator.language])
+  .map(language => language?.split('-')[0].toLowerCase())
+  .find(language => Object.hasOwn(resetLabels, language)) ?? 'ar';
+
 function update(){
   const a=num(amt.value);
   list.querySelectorAll('li').forEach(li=>{
     li.querySelector('.out').textContent=(a*num(li.querySelector('input').value)).toLocaleString('en-US',{maximumFractionDigits:2});
   });
 }
-list.innerHTML=rates.map(([n,c,r])=>`<li><div>${n} (${c})<span class="out"></span></div><div class="rate">سعر الدرهم<br><input inputmode="decimal" value="${r}" aria-label="سعر ${n}"></div></li>`).join('');
+list.innerHTML=rates.map(([n,c,r])=>`<li><div>${n} (${c})<span class="out"></span></div><div class="rate">سعر الدرهم<br><input inputmode="decimal" value="${r}" aria-label="سعر ${n}"><button type="button" disabled></button></div></li>`).join('');
+const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
+  const input = row.querySelector('input');
+  const reset = row.querySelector('button');
+  const [name, code] = rates[index];
+  const state = { input, reset, code, liveRate: null, manual: false };
+
+  reset.lang = resetLanguage;
+  reset.dir = resetLanguage === 'ar' ? 'rtl' : 'ltr';
+  reset.textContent = resetLabels[resetLanguage];
+  reset.setAttribute('aria-label', resetLanguage === 'ar'
+    ? `${reset.textContent} (${name})`
+    : `${reset.textContent} (${code})`);
+
+  input.addEventListener('input', () => {
+    state.manual = true;
+    reset.disabled = state.liveRate === null;
+  });
+
+  reset.addEventListener('click', () => {
+    state.manual = false;
+    input.value = state.liveRate;
+    input.focus();
+    reset.disabled = true;
+    update();
+  });
+
+  return state;
+});
+
 document.querySelector('main').addEventListener('input',update);
 update();
 async function refresh(){
@@ -56,7 +95,13 @@ async function refresh(){
   try{
     const d=await (await fetch('https://open.er-api.com/v6/latest/AED')).json();
     if(d.result!=='success') throw 0;
-    list.querySelectorAll('input').forEach((i,k)=>{const v=d.rates[rates[k][1]];if(v)i.value=v;});
+    for (const row of rateRows) {
+      const rate = d.rates?.[row.code];
+      if (!Number.isFinite(rate) || rate <= 0) continue;
+      row.liveRate = rate;
+      if (!row.manual) row.input.value = rate;
+      row.reset.disabled = !row.manual;
+    }
     update();
     st.textContent='آخر تحديث للأسعار: '+new Date(d.time_last_update_unix*1000).toLocaleString('ar-AE')+'. سعر الصرافة قد يختلف.';
   }catch(e){st.textContent='ما قدرنا نحدث الأسعار الحين، المعروض هو آخر سعر محفوظ.';}
