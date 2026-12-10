@@ -13,7 +13,14 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:Tajawal,Tahoma,sans-serif}
 main{max-width:480px;margin:auto;padding:24px 16px}
-h1{font-size:1.6rem;margin:0 0 16px}
+.page-header{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:12px;direction:ltr;margin-bottom:16px}
+h1{font-size:1.6rem;margin:0}
+[dir="rtl"] h1{direction:rtl}
+.language-picker{position:relative;display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--accent)}
+.language-picker:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+.language-picker select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+[dir="ltr"] #amt,[dir="ltr"] .out{text-align:left}
+[dir="ltr"] .rate{text-align:right}
 label{display:block;color:var(--mute);margin-bottom:6px}
 #amt{width:100%;font:800 2.4rem Tajawal,Tahoma,sans-serif;padding:10px 16px;border:2px solid var(--accent);border-radius:14px;background:var(--card);color:var(--ink);direction:ltr;text-align:right}
 ul{list-style:none;padding:0;margin:20px 0;background:var(--card);border-radius:14px}
@@ -32,12 +39,23 @@ p{color:var(--mute);font-size:.9rem;line-height:1.7}
 </head>
 <body>
 <main>
-<h1>حوّل من الدرهم الإماراتي</h1>
+<header class="page-header">
+  <div class="language-picker">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+      <circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+    </svg>
+    <select id="language" aria-label="لغة الموقع">
+      <option value="ar" lang="ar">العربية</option>
+      <option value="en" lang="en">English</option>
+    </select>
+  </div>
+  <h1 id="heading">حوّل من الدرهم الإماراتي</h1>
+</header>
 <label for="amt">المبلغ بالدرهم</label>
 <input id="amt" inputmode="decimal" value="100">
 <ul id="list"></ul>
 <p id="status">أسعار تقريبية من ديسمبر 2026. يتم جلب آخر سعر...</p>
-<p><a href="https://www.exchangerate-api.com" style="color:var(--accent)">Rates by Exchange Rate API</a></p>
+<p><a href="https://www.exchangerate-api.com" id="rate-credit" style="color:var(--accent)">Rates by Exchange Rate API</a></p>
 </main>
 <script>
 const rates=[
@@ -47,14 +65,85 @@ const rates=[
 ["روبية باكستانية","PKR",75.18],["بيسو فلبيني","PHP",17.45],["جنيه مصري","EGP",14.68]];
 const amt=document.getElementById('amt'),list=document.getElementById('list');
 const num=s=>parseFloat(s.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[,٬]/g,''))||0;
-const resetLabels = {
-  ar: 'العودة إلى السعر المباشر',
-  en: 'Reset to live rate'
+const translations = {
+  ar: {
+    language: 'لغة الموقع',
+    title: 'محوّل الدرهم الإماراتي',
+    heading: 'حوّل من الدرهم الإماراتي',
+    amount: 'المبلغ بالدرهم',
+    rate: 'سعر الدرهم',
+    input: 'سعر',
+    edit: 'تعديل سعر الصرف',
+    reset: 'العودة إلى السعر المباشر',
+    loading: 'أسعار تقريبية من ديسمبر 2026. يتم جلب آخر سعر...',
+    unavailable: 'ما قدرنا نحدث الأسعار الحين، المعروض هو آخر سعر محفوظ.',
+    updated: date => `آخر تحديث للأسعار: ${date.toLocaleString('ar-AE')}. سعر الصرافة قد يختلف.`,
+    credit: 'الأسعار من Exchange Rate API'
+  },
+  en: {
+    language: 'Site language',
+    title: 'UAE Dirham Converter',
+    heading: 'Convert from UAE dirhams',
+    amount: 'Amount in AED',
+    rate: 'Rate per AED',
+    input: 'Rate for',
+    edit: 'Edit exchange rate',
+    reset: 'Reset to live rate',
+    loading: 'Approximate rates from December 2026. Fetching the latest rates...',
+    unavailable: 'Could not update rates. The last saved rates are displayed.',
+    updated: date => `Rates last updated: ${date.toLocaleString('en-AE')}. Exchange provider rates may vary.`,
+    credit: 'Rates by Exchange Rate API'
+  }
 };
-const editLabels = {ar: 'تعديل سعر الصرف', en: 'Edit exchange rate'};
-const rateLanguage = (navigator.languages?.length ? navigator.languages : [navigator.language])
-  .map(language => language?.split('-')[0].toLowerCase())
-  .find(language => Object.hasOwn(resetLabels, language)) ?? 'ar';
+const englishNames = [
+  'Bangladeshi taka', 'US dollar', 'Euro', 'British pound', 'Saudi riyal',
+  'Omani rial', 'Kuwaiti dinar', 'Qatari riyal', 'Bahraini dinar',
+  'Indian rupee', 'Pakistani rupee', 'Philippine peso', 'Egyptian pound'
+];
+const languagePicker = document.getElementById('language');
+const status = document.getElementById('status');
+const languageKey = 'dirham-language';
+let language = 'ar';
+let rateStatus = 'loading';
+let ratesUpdatedAt;
+
+try {
+  const saved = localStorage.getItem(languageKey);
+  if (Object.hasOwn(translations, saved)) language = saved;
+} catch {
+  // The selector still works when browser storage is unavailable.
+}
+
+function updateStatus() {
+  const text = translations[language];
+  status.textContent = rateStatus === 'updated' ? text.updated(ratesUpdatedAt) : text[rateStatus];
+}
+
+function applyLanguage() {
+  const text = translations[language];
+  document.documentElement.lang = language;
+  document.documentElement.dir = language === 'ar' ? 'rtl' : 'ltr';
+  document.title = text.title;
+  document.getElementById('heading').textContent = text.heading;
+  document.querySelector('label[for="amt"]').textContent = text.amount;
+  document.getElementById('rate-credit').textContent = text.credit;
+  languagePicker.value = language;
+  languagePicker.setAttribute('aria-label', text.language);
+
+  rateRows.forEach((row, index) => {
+    const name = language === 'ar' ? rates[index][0] : englishNames[index];
+    const label = language === 'ar' ? name : row.code;
+    row.name.textContent = name;
+    row.rateLabel.textContent = text.rate;
+    row.input.setAttribute('aria-label', `${text.input} ${name}`);
+    row.edit.setAttribute('aria-label', `${text.edit} (${label})`);
+    row.edit.title = `${text.edit} (${label})`;
+    row.reset.textContent = text.reset;
+    row.reset.setAttribute('aria-label', `${text.reset} (${label})`);
+  });
+
+  updateStatus();
+}
 
 function update(){
   const a=num(amt.value);
@@ -64,19 +153,21 @@ function update(){
     li.querySelector('.out').textContent=(a*num(rate)).toLocaleString('en-US',{maximumFractionDigits:2});
   });
 }
-list.innerHTML=rates.map(([n,c,r])=>`<li><div>${n} (${c})<span class="out"></span></div><div class="rate">سعر الدرهم<br><div class="rate-actions"><span class="rate-value" dir="ltr">${r}</span><input inputmode="decimal" value="${r}" aria-label="سعر ${n}" hidden><button class="rate-edit" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg></button></div><button class="rate-reset" type="button" disabled></button></div></li>`).join('');
+list.innerHTML=rates.map(([n,c,r])=>`<li><div><span class="currency-name">${n}</span> <bdi>(${c})</bdi><span class="out"></span></div><div class="rate"><span class="rate-label">سعر الدرهم</span><br><div class="rate-actions"><span class="rate-value" dir="ltr">${r}</span><input inputmode="decimal" value="${r}" aria-label="سعر ${n}" hidden><button class="rate-edit" type="button"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/></svg></button></div><button class="rate-reset" type="button" disabled></button></div></li>`).join('');
 const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
   const input = row.querySelector('input');
   const display = row.querySelector('.rate-value');
   const edit = row.querySelector('.rate-edit');
   const reset = row.querySelector('.rate-reset');
-  const [name, code] = rates[index];
-  const state = { input, reset, code, liveRate: null, manual: false };
+  const state = {
+    input, edit, reset,
+    code: rates[index][1],
+    name: row.querySelector('.currency-name'),
+    rateLabel: row.querySelector('.rate-label'),
+    liveRate: null,
+    manual: false
+  };
 
-  edit.lang = rateLanguage;
-  const editLabel = `${editLabels[rateLanguage]} (${rateLanguage === 'ar' ? name : code})`;
-  edit.setAttribute('aria-label', editLabel);
-  edit.title = editLabel;
   edit.addEventListener('click', () => {
     display.hidden = true;
     input.hidden = false;
@@ -94,13 +185,6 @@ const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
     }
   });
 
-  reset.lang = rateLanguage;
-  reset.dir = rateLanguage === 'ar' ? 'rtl' : 'ltr';
-  reset.textContent = resetLabels[rateLanguage];
-  reset.setAttribute('aria-label', rateLanguage === 'ar'
-    ? `${reset.textContent} (${name})`
-    : `${reset.textContent} (${code})`);
-
   input.addEventListener('input', () => {
     state.manual = true;
     reset.disabled = state.liveRate === null;
@@ -117,10 +201,19 @@ const rateRows = Array.from(list.querySelectorAll('li'), (row, index) => {
   return state;
 });
 
+languagePicker.addEventListener('change', () => {
+  language = languagePicker.value;
+  applyLanguage();
+  try {
+    localStorage.setItem(languageKey, language);
+  } catch {
+    // The selected language still applies to the current page.
+  }
+});
 document.querySelector('main').addEventListener('input',update);
+applyLanguage();
 update();
 async function refresh(){
-  const st=document.getElementById('status');
   try{
     const d=await (await fetch('https://open.er-api.com/v6/latest/AED')).json();
     if(d.result!=='success') throw 0;
@@ -132,8 +225,12 @@ async function refresh(){
       row.reset.disabled = !row.manual;
     }
     update();
-    st.textContent='آخر تحديث للأسعار: '+new Date(d.time_last_update_unix*1000).toLocaleString('ar-AE')+'. سعر الصرافة قد يختلف.';
-  }catch(e){st.textContent='ما قدرنا نحدث الأسعار الحين، المعروض هو آخر سعر محفوظ.';}
+    ratesUpdatedAt = new Date(d.time_last_update_unix * 1000);
+    rateStatus = 'updated';
+  } catch {
+    rateStatus = 'unavailable';
+  }
+  updateStatus();
 }
 refresh();
 setInterval(refresh,3600000);
